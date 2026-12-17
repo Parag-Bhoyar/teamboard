@@ -11,6 +11,8 @@ import {
 import { CompaniesPage } from "./pages/CompaniesPage";
 import { InvitePage } from "./pages/InvitePage";
 import { MembersPage } from "./pages/MembersPage";
+import { ProjectsPage } from "./pages/ProjectsPage";
+import { BoardPage } from "./pages/BoardPage";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   const { user, loading } = useAuth();
@@ -53,6 +55,22 @@ export function App() {
             element={
               <RequireAuth>
                 <MembersPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/c/:companyId/projects"
+            element={
+              <RequireAuth>
+                <ProjectsPage />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/c/:companyId/projects/:projectId/board"
+            element={
+              <RequireAuth>
+                <BoardPage />
               </RequireAuth>
             }
           />

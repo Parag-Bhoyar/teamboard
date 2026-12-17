@@ -1,4 +1,5 @@
 export type CompanyRole = "owner" | "member" | "viewer";
+export type TaskPriority = "low" | "medium" | "high" | "urgent";
 
 export interface UserCompanySummary {
   id: string;
@@ -47,6 +48,78 @@ export interface InvitePreview {
   expires_at: string;
   valid: boolean;
   reason?: string | null;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: intOrNum;
+}
+
+type intOrNum = number;
+
+export interface BoardColumn {
+  id: string;
+  project_id: string;
+  name: string;
+  position: number;
+}
+
+export interface Project {
+  id: string;
+  company_id: string;
+  name: string;
+  description: string;
+  created_at: string;
+  columns: BoardColumn[];
+}
+
+export interface TaskItem {
+  id: string;
+  company_id: string;
+  project_id: string;
+  column_id: string;
+  assignee_id: string | null;
+  assignee_name: string | null;
+  title: string;
+  description: string;
+  priority: TaskPriority;
+  due_date: string | null;
+  position: number;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskComment {
+  id: string;
+  task_id: string;
+  author_id: string;
+  author_name: string;
+  body: string;
+  created_at: string;
+}
+
+export interface TaskAttachment {
+  id: string;
+  task_id: string;
+  uploader_id: string;
+  original_filename: string;
+  content_type: string;
+  size_bytes: number;
+  created_at: string;
+}
+
+export interface ActivityEntry {
+  id: string;
+  task_id: string;
+  actor_id: string;
+  actor_name: string;
+  action: string;
+  changes: Record<string, unknown>;
+  created_at: string;
 }
 
 export class ApiError extends Error {

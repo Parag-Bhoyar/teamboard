@@ -1,11 +1,11 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
-from app.routers import auth, companies, invites
+from app.routers import auth, companies, invites, projects, tasks
 
 logging.basicConfig(
     level=logging.INFO,
@@ -30,6 +30,13 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.middleware("http")
+    async def add_security_headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        return response
+
     @app.get("/api/health")
     def healthcheck() -> dict[str, str]:
         return {"status": "ok"}
@@ -37,6 +44,8 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(companies.router)
     app.include_router(invites.router)
+    app.include_router(projects.router)
+    app.include_router(tasks.router)
 
     return app
 
