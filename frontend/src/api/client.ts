@@ -74,6 +74,7 @@ export interface Project {
   description: string;
   created_at: string;
   columns: BoardColumn[];
+  latest_event_seq?: number;
 }
 
 export interface TaskItem {

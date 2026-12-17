@@ -109,7 +109,7 @@ def _load_user_names(db: Session, user_ids: set[UUID]) -> dict[UUID, str]:
 
 
 def _rebalance_column(db: Session, company_id: UUID, project_id: UUID, column_id: UUID) -> None:
-    tasks = db.scalars(
+    stmt = (
         select(Task)
         .where(
             Task.company_id == company_id,
@@ -117,7 +117,10 @@ def _rebalance_column(db: Session, company_id: UUID, project_id: UUID, column_id
             Task.column_id == column_id,
         )
         .order_by(Task.position.asc(), Task.id.asc())
-    ).all()
+    )
+    if db.bind and db.bind.dialect.name == "postgresql":
+        stmt = stmt.with_for_update()
+    tasks = db.scalars(stmt).all()
     for idx, t in enumerate(tasks, start=1):
         t.position = float(idx * 1000)
     db.flush()

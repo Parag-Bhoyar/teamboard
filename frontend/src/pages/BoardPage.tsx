@@ -217,6 +217,7 @@ export function BoardPage() {
   const priorityFilter = searchParams.get("priority") || "";
   const assigneeFilter = searchParams.get("assignee_id") || "";
   const dueBeforeFilter = searchParams.get("due_before") || "";
+  const dueAfterFilter = searchParams.get("due_after") || "";
 
   const [company, setCompany] = useState<Company | null>(null);
   const [project, setProject] = useState<Project | null>(null);
@@ -233,6 +234,7 @@ export function BoardPage() {
   const [creating, setCreating] = useState(false);
 
   const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
+  const [collabRefreshTick, setCollabRefreshTick] = useState(0);
   const [showMeetingModal, setShowMeetingModal] = useState(false);
   const [wsStatus, setWsStatus] = useState<"connecting" | "live" | "reconnecting" | "revoked">(
     "connecting"
@@ -254,9 +256,10 @@ export function BoardPage() {
       if (priorityFilter) params.set("priority", priorityFilter);
       if (assigneeFilter) params.set("assignee_id", assigneeFilter);
       if (dueBeforeFilter) params.set("due_before", dueBeforeFilter);
+      if (dueAfterFilter) params.set("due_after", dueAfterFilter);
       return params.toString();
     },
-    [q, priorityFilter, assigneeFilter, dueBeforeFilter]
+    [q, priorityFilter, assigneeFilter, dueBeforeFilter, dueAfterFilter]
   );
 
   const loadBoard = useCallback(async () => {
@@ -272,6 +275,9 @@ export function BoardPage() {
       setCompany(comp);
       setProject(proj);
       setMembers(mems);
+      if (typeof proj.latest_event_seq === "number" && proj.latest_event_seq > lastSeqRef.current) {
+        lastSeqRef.current = proj.latest_event_seq;
+      }
       if (proj.columns.length > 0 && !newColumnId) {
         setNewColumnId(proj.columns[0].id);
       }
@@ -367,6 +373,17 @@ export function BoardPage() {
         return nextState;
       });
       setSelectedTask((cur) => (cur && cur.id === deletedId ? null : cur));
+    } else if (
+      (ev.event_type === "comment.added" || ev.event_type === "attachment.uploaded") &&
+      ev.payload?.task_id
+    ) {
+      const targetTaskId = String(ev.payload.task_id);
+      setSelectedTask((cur) => {
+        if (cur && cur.id === targetTaskId) {
+          setCollabRefreshTick((t) => t + 1);
+        }
+        return cur;
+      });
     }
   }, []);
 
@@ -702,6 +719,14 @@ export function BoardPage() {
             ))}
           </select>
           <input
+            aria-label="Due after date"
+            type="date"
+            className="input"
+            style={{ width: "160px" }}
+            value={dueAfterFilter}
+            onChange={(e) => updateUrlFilter("due_after", e.target.value)}
+          />
+          <input
             aria-label="Due before date"
             type="date"
             className="input"
@@ -709,7 +734,7 @@ export function BoardPage() {
             value={dueBeforeFilter}
             onChange={(e) => updateUrlFilter("due_before", e.target.value)}
           />
-          {(q || priorityFilter || assigneeFilter || dueBeforeFilter) ? (
+          {(q || priorityFilter || assigneeFilter || dueBeforeFilter || dueAfterFilter) ? (
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -817,6 +842,7 @@ export function BoardPage() {
           task={selectedTask}
           members={members}
           canWrite={canWrite}
+          refreshSignal={collabRefreshTick}
           onClose={() => setSelectedTask(null)}
           onTaskUpdated={(updated) => {
             setSelectedTask(updated);

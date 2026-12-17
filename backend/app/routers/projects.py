@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.db import get_db
 from app.deps import CompanyContext, require_company_member, require_role
 from app.models.company import CompanyRole
+from app.models.events import BoardEvent
 from app.models.project import BoardColumn, Project
 from app.schemas.board import (
     ColumnCreateRequest,
@@ -22,7 +23,7 @@ router = APIRouter(prefix="/api/companies/{company_id}/projects", tags=["project
 DEFAULT_COLUMNS = ["To Do", "In Progress", "Done"]
 
 
-def _to_project_response(project: Project) -> ProjectResponse:
+def _to_project_response(project: Project, latest_event_seq: int = 0) -> ProjectResponse:
     cols = sorted(project.columns, key=lambda c: c.position)
     return ProjectResponse(
         id=project.id,
@@ -34,6 +35,7 @@ def _to_project_response(project: Project) -> ProjectResponse:
             ColumnResponse(id=c.id, project_id=c.project_id, name=c.name, position=c.position)
             for c in cols
         ],
+        latest_event_seq=latest_event_seq,
     )
 
 
@@ -107,14 +109,24 @@ def get_project(
     ctx: CompanyContext = Depends(require_company_member),
     db: Session = Depends(get_db),
 ) -> ProjectResponse:
+    company_id = ctx.membership.company_id
     project = db.scalar(
         select(Project)
         .options(selectinload(Project.columns))
-        .where(Project.id == project_id, Project.company_id == ctx.membership.company_id)
+        .where(Project.id == project_id, Project.company_id == company_id)
     )
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
-    return _to_project_response(project)
+    latest_seq = int(
+        db.scalar(
+            select(func.max(BoardEvent.seq)).where(
+                BoardEvent.company_id == company_id,
+                BoardEvent.project_id == project_id,
+            )
+        )
+        or 0
+    )
+    return _to_project_response(project, latest_event_seq=latest_seq)
 
 
 @router.post(

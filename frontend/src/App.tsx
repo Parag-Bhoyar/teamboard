@@ -59,6 +59,14 @@ export function App() {
             }
           />
           <Route
+            path="/c/:companyId/settings/members"
+            element={
+              <RequireAuth>
+                <MembersPage />
+              </RequireAuth>
+            }
+          />
+          <Route
             path="/c/:companyId/projects"
             element={
               <RequireAuth>
