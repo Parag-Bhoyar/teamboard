@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, Download, Paperclip, Trash2, X } from "lucide-react";
 import {
   ActivityEntry,
   ApiError,
   CompanyMember,
   Paginated,
+  TaskAttachment,
   TaskComment,
   TaskItem,
   TaskPriority,
@@ -40,25 +41,31 @@ export function TaskDetailModal({
   const [conflictTask, setConflictTask] = useState<TaskItem | null>(null);
 
   const [commentsPage, setCommentsPage] = useState<Paginated<TaskComment> | null>(null);
+  const [attachmentsPage, setAttachmentsPage] = useState<Paginated<TaskAttachment> | null>(null);
   const [activityPage, setActivityPage] = useState<Paginated<ActivityEntry> | null>(null);
   const [collabLoading, setCollabLoading] = useState(true);
   const [collabError, setCollabError] = useState<string | null>(null);
   const [commentBody, setCommentBody] = useState("");
   const [postingComment, setPostingComment] = useState(false);
+  const [uploadingFile, setUploadingFile] = useState(false);
 
   const loadCollab = useCallback(async () => {
     setCollabLoading(true);
     setCollabError(null);
     try {
-      const [c, a] = await Promise.all([
+      const [c, att, a] = await Promise.all([
         apiRequest<Paginated<TaskComment>>(
           `/companies/${companyId}/projects/${projectId}/tasks/${task.id}/comments?page=1&page_size=25`
+        ),
+        apiRequest<Paginated<TaskAttachment>>(
+          `/companies/${companyId}/projects/${projectId}/tasks/${task.id}/attachments?page=1&page_size=25`
         ),
         apiRequest<Paginated<ActivityEntry>>(
           `/companies/${companyId}/projects/${projectId}/tasks/${task.id}/activity?page=1&page_size=25`
         ),
       ]);
       setCommentsPage(c);
+      setAttachmentsPage(att);
       setActivityPage(a);
     } catch (err) {
       setCollabError(err instanceof ApiError ? err.message : "Failed to load task details");
@@ -141,6 +148,39 @@ export function TaskDetailModal({
       setCollabError(err instanceof ApiError ? err.message : "Failed to add comment");
     } finally {
       setPostingComment(false);
+    }
+  };
+
+  const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingFile(true);
+    setCollabError(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      await apiRequest<TaskAttachment>(
+        `/companies/${companyId}/projects/${projectId}/tasks/${task.id}/attachments`,
+        { method: "POST", body: form }
+      );
+      await loadCollab();
+    } catch (err) {
+      setCollabError(err instanceof ApiError ? err.message : "Failed to upload attachment");
+    } finally {
+      setUploadingFile(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleDeleteAttachment = async (attachmentId: string) => {
+    try {
+      await apiRequest<void>(
+        `/companies/${companyId}/projects/${projectId}/tasks/${task.id}/attachments/${attachmentId}`,
+        { method: "DELETE" }
+      );
+      await loadCollab();
+    } catch (err) {
+      setCollabError(err instanceof ApiError ? err.message : "Failed to delete attachment");
     }
   };
 
@@ -302,9 +342,67 @@ export function TaskDetailModal({
 
         {collabError ? <ErrorState message={collabError} onRetry={loadCollab} /> : null}
         {collabLoading ? (
-          <LoadingState message="Loading comments and history..." />
+          <LoadingState message="Loading comments, attachments, and history..." />
         ) : (
           <>
+            <section className="stack" aria-label="Attachments">
+              <div className="row-between">
+                <h3 style={{ margin: 0 }}>
+                  <Paperclip size={16} aria-hidden="true" /> Attachments (
+                  {attachmentsPage?.total ?? 0})
+                </h3>
+                {canWrite ? (
+                  <label className="btn btn-secondary btn-sm" style={{ cursor: "pointer" }}>
+                    <span>{uploadingFile ? "Uploading..." : "Upload file"}</span>
+                    <input
+                      type="file"
+                      className="sr-only"
+                      accept=".png,.jpg,.jpeg,.webp,.pdf,.txt,.csv"
+                      disabled={uploadingFile}
+                      onChange={handleFileUpload}
+                    />
+                  </label>
+                ) : null}
+              </div>
+              {!attachmentsPage || attachmentsPage.items.length === 0 ? (
+                <p className="muted" style={{ margin: 0 }}>
+                  No attachments yet (max 5 MB: PNG, JPG, WEBP, PDF, TXT, CSV).
+                </p>
+              ) : (
+                <div className="stack">
+                  {attachmentsPage.items.map((att) => (
+                    <div key={att.id} className="row-between card" style={{ padding: "0.55rem 0.75rem" }}>
+                      <div>
+                        <strong>{att.original_filename}</strong>{" "}
+                        <span className="muted">
+                          ({Math.max(1, Math.round(att.size_bytes / 1024))} KB)
+                        </span>
+                      </div>
+                      <div className="row">
+                        <a
+                          href={`/api/companies/${companyId}/projects/${projectId}/tasks/${task.id}/attachments/${att.id}/download`}
+                          className="btn btn-secondary btn-sm"
+                        >
+                          <Download size={14} aria-hidden="true" />
+                          <span>Download</span>
+                        </a>
+                        {canWrite ? (
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-sm"
+                            aria-label={`Delete ${att.original_filename}`}
+                            onClick={() => handleDeleteAttachment(att.id)}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
             <section className="stack" aria-label="Comments">
               <h3 style={{ margin: 0 }}>Comments ({commentsPage?.total ?? 0})</h3>
               {!commentsPage || commentsPage.items.length === 0 ? (

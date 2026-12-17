@@ -65,6 +65,7 @@ def make_client(
 
     app.dependency_overrides[get_db] = _override_get_db
     app.dependency_overrides[get_settings] = lambda: test_settings
+    app.state.settings_override = test_settings
 
     clients: list[TestClient] = []
 

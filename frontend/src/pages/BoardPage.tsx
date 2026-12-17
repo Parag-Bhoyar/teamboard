@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
   DndContext,
@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDown, ArrowUp, GripVertical, Plus, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, GripVertical, Plus, Search, Wifi, WifiOff } from "lucide-react";
 import {
   ApiError,
   BoardColumn,
@@ -232,6 +232,10 @@ export function BoardPage() {
   const [creating, setCreating] = useState(false);
 
   const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
+  const [wsStatus, setWsStatus] = useState<"connecting" | "live" | "reconnecting" | "revoked">(
+    "connecting"
+  );
+  const lastSeqRef = useRef<number>(0);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -289,6 +293,138 @@ export function BoardPage() {
   useEffect(() => {
     void loadBoard();
   }, [loadBoard]);
+
+  const applyBoardEvent = useCallback((ev: { seq?: number; event_type: string; payload: any }) => {
+    if (typeof ev.seq === "number" && ev.seq > lastSeqRef.current) {
+      lastSeqRef.current = ev.seq;
+    }
+
+    if (ev.event_type === "task.created" && ev.payload?.task) {
+      const task = ev.payload.task as TaskItem;
+      setColumnTasks((prev) => {
+        const col = prev[task.column_id];
+        if (!col) return prev;
+        if (col.items.some((t) => t.id === task.id)) {
+          return {
+            ...prev,
+            [task.column_id]: {
+              ...col,
+              items: col.items.map((t) => (t.id === task.id ? task : t)),
+            },
+          };
+        }
+        return {
+          ...prev,
+          [task.column_id]: {
+            ...col,
+            items: [...col.items, task].sort((a, b) => a.position - b.position),
+            total: col.total + 1,
+          },
+        };
+      });
+    } else if (
+      (ev.event_type === "task.updated" || ev.event_type === "task.moved") &&
+      ev.payload?.task
+    ) {
+      const task = ev.payload.task as TaskItem;
+      setColumnTasks((prev) => {
+        const nextState: Record<string, ColumnTaskState> = {};
+        for (const [colId, col] of Object.entries(prev)) {
+          const filtered = col.items.filter((t) => t.id !== task.id);
+          const removed = filtered.length !== col.items.length;
+          if (colId === task.column_id) {
+            const merged = [...filtered, task].sort((a, b) => a.position - b.position);
+            nextState[colId] = {
+              ...col,
+              items: merged,
+              total: removed ? col.total : col.total + 1,
+            };
+          } else {
+            nextState[colId] = {
+              ...col,
+              items: filtered,
+              total: removed ? Math.max(0, col.total - 1) : col.total,
+            };
+          }
+        }
+        return nextState;
+      });
+      setSelectedTask((cur) => (cur && cur.id === task.id ? task : cur));
+    } else if (ev.event_type === "task.deleted" && ev.payload?.task_id) {
+      const deletedId = String(ev.payload.task_id);
+      setColumnTasks((prev) => {
+        const nextState: Record<string, ColumnTaskState> = {};
+        for (const [colId, col] of Object.entries(prev)) {
+          const filtered = col.items.filter((t) => t.id !== deletedId);
+          nextState[colId] = {
+            ...col,
+            items: filtered,
+            total: filtered.length !== col.items.length ? Math.max(0, col.total - 1) : col.total,
+          };
+        }
+        return nextState;
+      });
+      setSelectedTask((cur) => (cur && cur.id === deletedId ? null : cur));
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!companyId || !projectId) return;
+    let disposed = false;
+    let ws: WebSocket | null = null;
+    let retryTimer: number | null = null;
+    let attempt = 0;
+
+    const connect = () => {
+      if (disposed) return;
+      const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+      const since = lastSeqRef.current;
+      const url = `${proto}//${window.location.host}/api/companies/${companyId}/projects/${projectId}/ws?since_seq=${since}`;
+      ws = new WebSocket(url);
+
+      ws.onopen = () => {
+        attempt = 0;
+        setWsStatus("live");
+      };
+
+      ws.onmessage = (msg) => {
+        if (msg.data === "pong") return;
+        try {
+          const parsed = JSON.parse(msg.data);
+          applyBoardEvent(parsed);
+        } catch {
+          // ignore malformed messages
+        }
+      };
+
+      ws.onclose = (ev) => {
+        if (disposed) return;
+        if (ev.code === 4003 || ev.code === 4403) {
+          setWsStatus("revoked");
+          setActionError("You were removed from this company. Live updates stopped.");
+          return;
+        }
+        setWsStatus("reconnecting");
+        const delayMs = Math.min(10000, 1000 * Math.pow(2, attempt));
+        attempt += 1;
+        retryTimer = window.setTimeout(connect, delayMs);
+      };
+    };
+
+    connect();
+    const pingId = window.setInterval(() => {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send("ping");
+      }
+    }, 20000);
+
+    return () => {
+      disposed = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      window.clearInterval(pingId);
+      ws?.close();
+    };
+  }, [companyId, projectId, applyBoardEvent]);
 
   const loadMoreForColumn = async (columnId: string) => {
     if (!companyId || !projectId) return;
@@ -492,6 +628,24 @@ export function BoardPage() {
                 {project.description}
               </p>
             ) : null}
+          </div>
+          <div className="row">
+            {wsStatus === "live" ? (
+              <span className="badge badge-live" role="status">
+                <Wifi size={13} aria-hidden="true" />
+                <span>Live</span>
+              </span>
+            ) : wsStatus === "revoked" ? (
+              <span className="badge badge-offline" role="alert">
+                <WifiOff size={13} aria-hidden="true" />
+                <span>Access revoked</span>
+              </span>
+            ) : (
+              <span className="badge badge-offline" role="status">
+                <WifiOff size={13} aria-hidden="true" />
+                <span>Reconnecting...</span>
+              </span>
+            )}
           </div>
         </div>
 
