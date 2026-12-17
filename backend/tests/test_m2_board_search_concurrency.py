@@ -10,18 +10,18 @@ def _setup_companies_and_project(make_client):
     viewer_a = make_client()
     owner_b = make_client()
 
-    signup_user(owner_a, "m2_owner_a@compa.test", display_name="Owner A")
+    signup_user(owner_a, "m2_owner_a@compa.example.com", display_name="Owner A")
     comp_a = owner_a.post("/api/companies", json={"name": "Comp A"}).json()
 
     inv_member = owner_a.post(f"/api/companies/{comp_a['id']}/invites", json={"role": "member"}).json()
-    signup_user(member_a, "m2_member_a@compa.test", display_name="Member A")
+    signup_user(member_a, "m2_member_a@compa.example.com", display_name="Member A")
     member_a.post(f"/api/invites/{inv_member['token']}/accept")
 
     inv_viewer = owner_a.post(f"/api/companies/{comp_a['id']}/invites", json={"role": "viewer"}).json()
-    signup_user(viewer_a, "m2_viewer_a@compa.test", display_name="Viewer A")
+    signup_user(viewer_a, "m2_viewer_a@compa.example.com", display_name="Viewer A")
     viewer_a.post(f"/api/invites/{inv_viewer['token']}/accept")
 
-    signup_user(owner_b, "m2_owner_b@compb.test", display_name="Owner B")
+    signup_user(owner_b, "m2_owner_b@compb.example.com", display_name="Owner B")
     comp_b = owner_b.post("/api/companies", json={"name": "Comp B"}).json()
 
     proj_a = owner_a.post(

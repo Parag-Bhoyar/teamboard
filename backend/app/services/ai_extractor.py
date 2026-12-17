@@ -47,6 +47,10 @@ def _local_fallback_extract(notes: str) -> list[dict]:
         if not line:
             continue
 
+        # Skip section header lines like "Weekly Sync:" or "Action Items:"
+        if line.endswith(":") and not re.match(r"^(todo|action|task|follow[- ]?up|ai)\s*:", line, re.IGNORECASE):
+            continue
+
         # Strip common bullet/checkbox/action prefixes
         cleaned = re.sub(r"^([-*•]|\d+[.)]|\[[ xX]?\])\s*", "", line).strip()
         is_explicit_action = bool(

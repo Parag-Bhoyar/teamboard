@@ -65,7 +65,7 @@ def test_single_use_and_expiring_invites(make_client, db_session_factory):
     member_client = make_client()
     other_client = make_client()
 
-    signup_user(owner_client, "owner@acme.test", display_name="Owner")
+    signup_user(owner_client, "owner@acme.example.com", display_name="Owner")
     company = owner_client.post("/api/companies", json={"name": "Acme Corp"}).json()
 
     invite = owner_client.post(
@@ -78,13 +78,13 @@ def test_single_use_and_expiring_invites(make_client, db_session_factory):
     assert preview.status_code == 200
     assert preview.json()["valid"] is True
 
-    signup_user(member_client, "bob@acme.test", display_name="Bob")
+    signup_user(member_client, "bob@acme.example.com", display_name="Bob")
     accept1 = member_client.post(f"/api/invites/{token}/accept")
     assert accept1.status_code == 200
     assert accept1.json()["role"] == "member"
 
     # Second use of the same invite must fail
-    signup_user(other_client, "charlie@acme.test", display_name="Charlie")
+    signup_user(other_client, "charlie@acme.example.com", display_name="Charlie")
     accept2 = other_client.post(f"/api/invites/{token}/accept")
     assert accept2.status_code == 410
 
@@ -111,16 +111,16 @@ def test_cross_tenant_isolation_and_viewer_cannot_mutate(make_client):
     owner_b = make_client()
     viewer_a = make_client()
 
-    signup_user(owner_a, "owner_a@compa.test", display_name="Owner A")
+    signup_user(owner_a, "owner_a@compa.example.com", display_name="Owner A")
     comp_a = owner_a.post("/api/companies", json={"name": "Company A"}).json()
 
-    signup_user(owner_b, "owner_b@compb.test", display_name="Owner B")
+    signup_user(owner_b, "owner_b@compb.example.com", display_name="Owner B")
     comp_b = owner_b.post("/api/companies", json={"name": "Company B"}).json()
     owner_b_id = owner_b.get("/api/auth/me").json()["id"]
 
     # Invite viewer to Company A
     inv = owner_a.post(f"/api/companies/{comp_a['id']}/invites", json={"role": "viewer"}).json()
-    signup_user(viewer_a, "viewer_a@compa.test", display_name="Viewer A")
+    signup_user(viewer_a, "viewer_a@compa.example.com", display_name="Viewer A")
     assert viewer_a.post(f"/api/invites/{inv['token']}/accept").status_code == 200
     viewer_a_id = viewer_a.get("/api/auth/me").json()["id"]
 

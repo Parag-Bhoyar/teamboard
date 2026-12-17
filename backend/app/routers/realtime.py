@@ -4,8 +4,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket, WebSock
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.config import get_settings
-from app.db import SessionLocal, get_db
+from app.config import Settings, get_settings
+from app.db import get_db
 from app.deps import CompanyContext, require_company_member
 from app.models.company import CompanyMembership
 from app.models.events import BoardEvent
@@ -63,14 +63,16 @@ async def project_websocket(
     company_id: UUID,
     project_id: UUID,
     since_seq: int | None = Query(default=None, ge=0),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
 ) -> None:
-    settings = get_settings()
     raw_token = websocket.cookies.get(settings.session_cookie_name)
     if not raw_token:
+        db.close()
         await websocket.close(code=4401, reason="Authentication required")
         return
 
-    with SessionLocal() as db:
+    try:
         session = db.scalar(
             select(UserSession).where(UserSession.token_hash == hash_token(raw_token))
         )
@@ -119,6 +121,8 @@ async def project_websocket(
                 }
                 for ev in events
             ]
+    finally:
+        db.close()
 
     await realtime_manager.connect(websocket, user_id, company_id, project_id)
     try:
