@@ -78,6 +78,14 @@ export function TaskDetailModal({
     void loadCollab();
   }, [loadCollab]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   const submitUpdate = async (overrideVersion?: number) => {
     setSaving(true);
     setSaveError(null);

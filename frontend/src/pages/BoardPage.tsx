@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDown, ArrowUp, GripVertical, Plus, Search, Wifi, WifiOff } from "lucide-react";
+import { ArrowDown, ArrowUp, GripVertical, Plus, Search, Sparkles, Wifi, WifiOff } from "lucide-react";
 import {
   ApiError,
   BoardColumn,
@@ -30,6 +30,7 @@ import {
   apiRequest,
 } from "../api/client";
 import { AppLayout } from "../components/Layout";
+import { MeetingNotesModal } from "../components/MeetingNotesModal";
 import { EmptyState, ErrorState, LoadingState } from "../components/StateViews";
 import { TaskDetailModal } from "../components/TaskDetailModal";
 
@@ -232,6 +233,7 @@ export function BoardPage() {
   const [creating, setCreating] = useState(false);
 
   const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
+  const [showMeetingModal, setShowMeetingModal] = useState(false);
   const [wsStatus, setWsStatus] = useState<"connecting" | "live" | "reconnecting" | "revoked">(
     "connecting"
   );
@@ -630,6 +632,16 @@ export function BoardPage() {
             ) : null}
           </div>
           <div className="row">
+            {canWrite && project ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowMeetingModal(true)}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>AI: Meeting Notes</span>
+              </button>
+            ) : null}
             {wsStatus === "live" ? (
               <span className="badge badge-live" role="status">
                 <Wifi size={13} aria-hidden="true" />
@@ -818,6 +830,30 @@ export function BoardPage() {
                   items: col.items.map((t) => (t.id === updated.id ? updated : t)),
                 },
               };
+            });
+          }}
+        />
+      ) : null}
+      {showMeetingModal && companyId && projectId && project ? (
+        <MeetingNotesModal
+          companyId={companyId}
+          projectId={projectId}
+          columns={project.columns}
+          onClose={() => setShowMeetingModal(false)}
+          onTasksCreated={(created) => {
+            setColumnTasks((prev) => {
+              const next = { ...prev };
+              for (const task of created) {
+                const col = next[task.column_id] || { items: [], total: 0, page: 1 };
+                if (!col.items.some((t) => t.id === task.id)) {
+                  next[task.column_id] = {
+                    ...col,
+                    items: [...col.items, task],
+                    total: col.total + 1,
+                  };
+                }
+              }
+              return next;
             });
           }}
         />
