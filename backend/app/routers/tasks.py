@@ -23,6 +23,7 @@ from app.schemas.board import (
     TaskUpdateRequest,
 )
 from app.security import utc_now
+from app.services.realtime_manager import realtime_manager, record_board_event
 
 router = APIRouter(
     prefix="/api/companies/{company_id}/projects/{project_id}/tasks",
@@ -233,10 +234,13 @@ def create_task(
             created_at=now,
         )
     )
+    names = _load_user_names(db, {task.assignee_id} if task.assignee_id else set())
+    task_payload = _to_task_response(task, names).model_dump(mode="json")
+    event_dict = record_board_event(db, company_id, project_id, "task.created", {"task": task_payload})
     db.commit()
     db.refresh(task)
+    realtime_manager.schedule_broadcast(company_id, project_id, event_dict)
 
-    names = _load_user_names(db, {task.assignee_id} if task.assignee_id else set())
     return _to_task_response(task, names)
 
 
@@ -336,11 +340,19 @@ def update_task(
                 created_at=now,
             )
         )
-    db.commit()
-
     refreshed = _get_task_or_404(db, company_id, project_id, task_id)
     names = _load_user_names(db, {refreshed.assignee_id} if refreshed.assignee_id else set())
-    return _to_task_response(refreshed, names)
+    task_resp = _to_task_response(refreshed, names)
+    event_dict = record_board_event(
+        db,
+        company_id,
+        project_id,
+        "task.updated",
+        {"task": task_resp.model_dump(mode="json")},
+    )
+    db.commit()
+    realtime_manager.schedule_broadcast(company_id, project_id, event_dict)
+    return task_resp
 
 
 @router.post("/{task_id}/move", response_model=TaskResponse)
@@ -441,11 +453,19 @@ def move_task(
             created_at=now,
         )
     )
-    db.commit()
-
     refreshed = _get_task_or_404(db, company_id, project_id, task_id)
     names = _load_user_names(db, {refreshed.assignee_id} if refreshed.assignee_id else set())
-    return _to_task_response(refreshed, names)
+    task_resp = _to_task_response(refreshed, names)
+    event_dict = record_board_event(
+        db,
+        company_id,
+        project_id,
+        "task.moved",
+        {"task": task_resp.model_dump(mode="json"), "old_column_id": str(old_column_id)},
+    )
+    db.commit()
+    realtime_manager.schedule_broadcast(company_id, project_id, event_dict)
+    return task_resp
 
 
 @router.delete("/{task_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -455,9 +475,19 @@ def delete_task(
     ctx: CompanyContext = Depends(require_role(CompanyRole.OWNER, CompanyRole.MEMBER)),
     db: Session = Depends(get_db),
 ) -> None:
-    task = _get_task_or_404(db, ctx.membership.company_id, project_id, task_id)
+    company_id = ctx.membership.company_id
+    task = _get_task_or_404(db, company_id, project_id, task_id)
+    old_col_id = str(task.column_id)
     db.delete(task)
+    event_dict = record_board_event(
+        db,
+        company_id,
+        project_id,
+        "task.deleted",
+        {"task_id": str(task_id), "column_id": old_col_id},
+    )
     db.commit()
+    realtime_manager.schedule_broadcast(company_id, project_id, event_dict)
 
 
 @router.get("/{task_id}/comments", response_model=PaginatedResponse[CommentResponse])
@@ -538,8 +568,16 @@ def create_comment(
             created_at=now,
         )
     )
+    event_dict = record_board_event(
+        db,
+        company_id,
+        project_id,
+        "comment.added",
+        {"task_id": str(task_id), "comment_id": str(comment.id)},
+    )
     db.commit()
     db.refresh(comment)
+    realtime_manager.schedule_broadcast(company_id, project_id, event_dict)
     return CommentResponse(
         id=comment.id,
         task_id=comment.task_id,

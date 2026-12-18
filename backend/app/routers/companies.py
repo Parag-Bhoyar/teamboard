@@ -14,6 +14,7 @@ from app.schemas.company import (
     MemberResponse,
     MemberRoleUpdateRequest,
 )
+from app.services.realtime_manager import realtime_manager
 
 router = APIRouter(prefix="/api/companies", tags=["companies"])
 
@@ -174,3 +175,4 @@ async def remove_company_member(
 
     db.delete(membership)
     db.commit()
+    await realtime_manager.disconnect_user_from_company(member_user_id, ctx.membership.company_id)
