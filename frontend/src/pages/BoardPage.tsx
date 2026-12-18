@@ -33,6 +33,7 @@ import { AppLayout } from "../components/Layout";
 import { MeetingNotesModal } from "../components/MeetingNotesModal";
 import { EmptyState, ErrorState, LoadingState } from "../components/StateViews";
 import { TaskDetailModal } from "../components/TaskDetailModal";
+import { useAuth } from "../context/AuthContext";
 
 interface ColumnTaskState {
   items: TaskItem[];
@@ -211,6 +212,7 @@ function DroppableColumn({
 
 export function BoardPage() {
   const { companyId, projectId } = useParams<{ companyId: string; projectId: string }>();
+  const { user, refreshUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const q = searchParams.get("q") || "";
@@ -278,8 +280,8 @@ export function BoardPage() {
       if (typeof proj.latest_event_seq === "number" && proj.latest_event_seq > lastSeqRef.current) {
         lastSeqRef.current = proj.latest_event_seq;
       }
-      if (proj.columns.length > 0 && !newColumnId) {
-        setNewColumnId(proj.columns[0].id);
+      if (proj.columns.length > 0) {
+        setNewColumnId((cur) => cur || proj.columns[0].id);
       }
 
       const perColResults = await Promise.all(
@@ -296,7 +298,7 @@ export function BoardPage() {
     } finally {
       setLoading(false);
     }
-  }, [companyId, projectId, buildFilterQuery, newColumnId]);
+  }, [companyId, projectId, buildFilterQuery]);
 
   useEffect(() => {
     void loadBoard();
@@ -384,8 +386,21 @@ export function BoardPage() {
         }
         return cur;
       });
+    } else if (ev.event_type === "member.role_updated" && ev.payload?.user_id && ev.payload?.role) {
+      const updatedUserId = String(ev.payload.user_id);
+      const newRole = ev.payload.role;
+      setMembers((prev) =>
+        prev.map((m) => (m.user_id === updatedUserId ? { ...m, role: newRole } : m))
+      );
+      if (user && updatedUserId === user.id) {
+        setCompany((prev) => (prev ? { ...prev, role: newRole } : prev));
+        void refreshUser();
+      }
     }
-  }, []);
+  }, [user, refreshUser]);
+
+  const applyBoardEventRef = useRef(applyBoardEvent);
+  applyBoardEventRef.current = applyBoardEvent;
 
   useEffect(() => {
     if (!companyId || !projectId) return;
@@ -410,7 +425,7 @@ export function BoardPage() {
         if (msg.data === "pong") return;
         try {
           const parsed = JSON.parse(msg.data);
-          applyBoardEvent(parsed);
+          applyBoardEventRef.current(parsed);
         } catch {
           // ignore malformed messages
         }
@@ -443,7 +458,7 @@ export function BoardPage() {
       window.clearInterval(pingId);
       ws?.close();
     };
-  }, [companyId, projectId, applyBoardEvent]);
+  }, [companyId, projectId]);
 
   const loadMoreForColumn = async (columnId: string) => {
     if (!companyId || !projectId) return;
@@ -499,6 +514,9 @@ export function BoardPage() {
       setNewDescription("");
       setColumnTasks((prev) => {
         const col = prev[created.column_id] || { items: [], total: 0, page: 1 };
+        if (col.items.some((t) => t.id === created.id)) {
+          return prev;
+        }
         return {
           ...prev,
           [created.column_id]: {
