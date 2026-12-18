@@ -87,14 +87,13 @@ jobs:
         run: |
           pip install -r requirements.txt
           alembic upgrade head
-          uvicorn app.main:app --host 127.0.0.1 --port 8000 &
-      - name: Install frontend and Playwright
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/backend.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/health && break; sleep 1; done
+      - name: Install frontend, start dev server, and run Playwright E2E
         working-directory: frontend
         run: |
           npm install
           npx playwright install --with-deps chromium
-          npm run dev -- --host 127.0.0.1 --port 5173 &
-          npx wait-on http://127.0.0.1:5173/api/health http://127.0.0.1:5173 || sleep 5
-      - name: Run Playwright E2E tests
-        working-directory: frontend
-        run: npx playwright test
+          nohup npm run dev -- --host 127.0.0.1 --port 5173 >/tmp/frontend.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5173/api/health && break; sleep 1; done
+          npm run test:e2e

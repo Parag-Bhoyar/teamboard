@@ -233,6 +233,9 @@ export function BoardPage() {
   const [newDescription, setNewDescription] = useState("");
   const [newPriority, setNewPriority] = useState<TaskPriority>("medium");
   const [newColumnId, setNewColumnId] = useState("");
+  const [newAssigneeId, setNewAssigneeId] = useState("");
+  const [newDueDate, setNewDueDate] = useState("");
+  const [newColName, setNewColName] = useState("");
   const [creating, setCreating] = useState(false);
 
   const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
@@ -396,6 +399,15 @@ export function BoardPage() {
         setCompany((prev) => (prev ? { ...prev, role: newRole } : prev));
         void refreshUser();
       }
+    } else if (ev.event_type === "column.created" && ev.payload?.column) {
+      const col = ev.payload.column as BoardColumn;
+      setProject((prev) => {
+        if (!prev || prev.columns.some((c) => c.id === col.id)) return prev;
+        return { ...prev, columns: [...prev.columns, col] };
+      });
+      setColumnTasks((prev) =>
+        prev[col.id] ? prev : { ...prev, [col.id]: { items: [], total: 0, page: 1 } }
+      );
     }
   }, [user, refreshUser]);
 
@@ -507,11 +519,15 @@ export function BoardPage() {
             title: newTitle.trim(),
             description: newDescription,
             priority: newPriority,
+            assignee_id: newAssigneeId || null,
+            due_date: newDueDate || null,
           }),
         }
       );
       setNewTitle("");
       setNewDescription("");
+      setNewAssigneeId("");
+      setNewDueDate("");
       setColumnTasks((prev) => {
         const col = prev[created.column_id] || { items: [], total: 0, page: 1 };
         if (col.items.some((t) => t.id === created.id)) {
@@ -530,6 +546,29 @@ export function BoardPage() {
       setActionError(err instanceof ApiError ? err.message : "Could not create task");
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleCreateColumn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!companyId || !projectId || !newColName.trim()) return;
+    setActionError(null);
+    try {
+      const col = await apiRequest<BoardColumn>(
+        `/companies/${companyId}/projects/${projectId}/columns`,
+        { method: "POST", body: JSON.stringify({ name: newColName.trim() }) }
+      );
+      setNewColName("");
+      setProject((prev) =>
+        prev && !prev.columns.some((c) => c.id === col.id)
+          ? { ...prev, columns: [...prev.columns, col] }
+          : prev
+      );
+      setColumnTasks((prev) =>
+        prev[col.id] ? prev : { ...prev, [col.id]: { items: [], total: 0, page: 1 } }
+      );
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Could not add column");
     }
   };
 
@@ -810,9 +849,49 @@ export function BoardPage() {
               <option value="high">High</option>
               <option value="urgent">Urgent</option>
             </select>
+            <select
+              aria-label="Task assignee"
+              className="select"
+              style={{ width: "150px" }}
+              value={newAssigneeId}
+              onChange={(e) => setNewAssigneeId(e.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {members.map((m) => (
+                <option key={m.user_id} value={m.user_id}>
+                  {m.display_name}
+                </option>
+              ))}
+            </select>
+            <input
+              aria-label="Task due date"
+              type="date"
+              className="input"
+              style={{ width: "150px" }}
+              value={newDueDate}
+              onChange={(e) => setNewDueDate(e.target.value)}
+            />
             <button type="submit" className="btn" disabled={creating}>
               <Plus size={16} aria-hidden="true" />
               <span>{creating ? "Adding..." : "Add task"}</span>
+            </button>
+          </form>
+        ) : null}
+
+        {canWrite && project ? (
+          <form onSubmit={handleCreateColumn} className="row">
+            <input
+              aria-label="New column name"
+              type="text"
+              className="input"
+              placeholder="New column name..."
+              style={{ width: "220px" }}
+              value={newColName}
+              onChange={(e) => setNewColName(e.target.value)}
+            />
+            <button type="submit" className="btn btn-secondary btn-sm">
+              <Plus size={14} aria-hidden="true" />
+              <span>Add column</span>
             </button>
           </form>
         ) : null}

@@ -25,7 +25,7 @@ docker compose exec backend pytest -v
 docker compose exec backend python -m app.scripts.seed_50k
 docker compose exec backend python -m app.scripts.benchmark_search
 ```
-`benchmark_search.py` measures and prints PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` query plans **before** and **after** the `pg_trgm` GIN and composite `(company_id, project_id, column_id, position, id)` B-tree indexes.
+`benchmark_search.py` measures and prints PostgreSQL `EXPLAIN (ANALYZE, BUFFERS)` query plans **before** and **after** the `pg_trgm` GIN and composite `(company_id, project_id, column_id, position, id)` B-tree indexes. Captured query plans (`64.21 ms` → `1.44 ms`) are saved in [docs/search-query-plan.md](docs/search-query-plan.md).
 
 ### 4. Run end-to-end browser tests (Playwright)
 ```bash

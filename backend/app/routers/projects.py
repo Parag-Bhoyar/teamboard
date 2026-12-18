@@ -17,6 +17,7 @@ from app.schemas.board import (
     ProjectCreateRequest,
     ProjectResponse,
 )
+from app.services.realtime_manager import realtime_manager, record_board_event
 
 router = APIRouter(prefix="/api/companies/{company_id}/projects", tags=["projects"])
 
@@ -160,6 +161,17 @@ def create_column(
         position=float(max_pos or 0.0) + 1000.0,
     )
     db.add(col)
+    db.flush()
+    col_resp = ColumnResponse(
+        id=col.id, project_id=col.project_id, name=col.name, position=col.position
+    )
+    event_dict = record_board_event(
+        db,
+        company_id,
+        project_id,
+        "column.created",
+        {"column": col_resp.model_dump(mode="json")},
+    )
     db.commit()
-    db.refresh(col)
-    return ColumnResponse(id=col.id, project_id=col.project_id, name=col.name, position=col.position)
+    realtime_manager.schedule_broadcast(company_id, project_id, event_dict)
+    return col_resp
