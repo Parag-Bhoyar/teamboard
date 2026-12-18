@@ -14,6 +14,9 @@ def test_settings_normalizes_managed_postgres_urls_and_render_origin():
     s3 = Settings(render_external_url="https://teamboard-demo.onrender.com/")
     assert s3.app_base_url == "https://teamboard-demo.onrender.com"
 
+    s4 = Settings(railway_public_domain="teamboard-prod.up.railway.app")
+    assert s4.app_base_url == "https://teamboard-prod.up.railway.app"
+
 
 def test_create_app_serves_spa_when_static_dir_configured(tmp_path, monkeypatch):
     assets = tmp_path / "assets"

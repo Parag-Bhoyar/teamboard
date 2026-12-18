@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_base_url: str = "http://localhost:5173"
     render_external_url: str = ""
+    railway_public_domain: str = ""
     database_url: str = (
         "postgresql+psycopg://teamboard:teamboard_dev_password@localhost:5432/teamboard"
     )
@@ -47,9 +48,13 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _apply_render_defaults(self) -> "Settings":
-        """Use RENDER_EXTERNAL_URL as app_base_url when APP_BASE_URL is not overridden."""
-        if self.render_external_url and self.app_base_url == "http://localhost:5173":
-            self.app_base_url = self.render_external_url.rstrip("/")
+        """Use Render/Railway public URL as app_base_url when APP_BASE_URL is not overridden."""
+        if self.app_base_url == "http://localhost:5173":
+            if self.render_external_url:
+                self.app_base_url = self.render_external_url.rstrip("/")
+            elif self.railway_public_domain:
+                domain = self.railway_public_domain.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+                self.app_base_url = f"https://{domain}"
         return self
 
 

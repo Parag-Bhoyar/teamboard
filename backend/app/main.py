@@ -56,6 +56,9 @@ def create_app() -> FastAPI:
     cors_origins = [settings.app_base_url, "http://localhost:5173"]
     if settings.render_external_url:
         cors_origins.append(settings.render_external_url.rstrip("/"))
+    if settings.railway_public_domain:
+        domain = settings.railway_public_domain.strip().removeprefix("https://").removeprefix("http://").rstrip("/")
+        cors_origins.append(f"https://{domain}")
 
     app.add_middleware(
         CORSMiddleware,
