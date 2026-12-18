@@ -36,22 +36,22 @@ def seed_50k(total_tasks: int = 50_000) -> dict[str, str]:
     now = utc_now()
 
     with SessionLocal() as db:
-        existing_demo = db.scalar(select(User).where(User.email == "demo.owner@northstar.example"))
+        existing_demo = db.scalar(select(User).where(User.email == "demo.owner@northstar.example.com"))
         if existing_demo is None:
             owner = User(
-                email="demo.owner@northstar.example",
+                email="demo.owner@northstar.example.com",
                 password_hash=hash_password("DemoPass123!"),
                 display_name="Demo Owner",
                 created_at=now,
             )
             member = User(
-                email="demo.member@northstar.example",
+                email="demo.member@northstar.example.com",
                 password_hash=hash_password("DemoPass123!"),
                 display_name="Demo Member",
                 created_at=now,
             )
             viewer = User(
-                email="demo.viewer@northstar.example",
+                email="demo.viewer@northstar.example.com",
                 password_hash=hash_password("DemoPass123!"),
                 display_name="Demo Viewer",
                 created_at=now,
@@ -60,8 +60,8 @@ def seed_50k(total_tasks: int = 50_000) -> dict[str, str]:
             db.flush()
         else:
             owner = existing_demo
-            member = db.scalar(select(User).where(User.email == "demo.member@northstar.example")) or owner
-            viewer = db.scalar(select(User).where(User.email == "demo.viewer@northstar.example")) or owner
+            member = db.scalar(select(User).where(User.email == "demo.member@northstar.example.com")) or owner
+            viewer = db.scalar(select(User).where(User.email == "demo.viewer@northstar.example.com")) or owner
 
         company = Company(name="Northstar Synthetic Labs", created_at=now)
         db.add(company)

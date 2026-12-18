@@ -1,0 +1,99 @@
+name: TeamBoard CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: teamboard
+          POSTGRES_PASSWORD: teamboard_dev_password
+          POSTGRES_DB: teamboard_test
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: backend
+        run: pip install -r requirements.txt
+      - name: Run Alembic migrations
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://teamboard:teamboard_dev_password@localhost:5432/teamboard_test
+        run: alembic upgrade head
+      - name: Run pytest suite against PostgreSQL
+        working-directory: backend
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://teamboard:teamboard_dev_password@localhost:5432/teamboard_test
+        run: pytest -v
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install and build frontend
+        working-directory: frontend
+        run: |
+          npm install
+          npm run build
+
+  e2e-tests:
+    runs-on: ubuntu-latest
+    needs: [backend-tests, frontend-build]
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: teamboard
+          POSTGRES_PASSWORD: teamboard_dev_password
+          POSTGRES_DB: teamboard_e2e
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Setup backend and start server
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+psycopg://teamboard:teamboard_dev_password@localhost:5432/teamboard_e2e
+          ENABLE_BACKGROUND_WORKER: "false"
+        run: |
+          pip install -r requirements.txt
+          alembic upgrade head
+          nohup uvicorn app.main:app --host 127.0.0.1 --port 8000 >/tmp/backend.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:8000/api/health && break; sleep 1; done
+      - name: Install frontend, start dev server, and run Playwright E2E
+        working-directory: frontend
+        run: |
+          npm install
+          npx playwright install --with-deps chromium
+          nohup npm run dev -- --host 127.0.0.1 --port 5173 >/tmp/frontend.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:5173/api/health && break; sleep 1; done
+          npm run test:e2e

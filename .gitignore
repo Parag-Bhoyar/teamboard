@@ -14,5 +14,6 @@ frontend/test-results/
 # Local uploads & env
 uploads/
 .env
+*.db
 *.log
 .DS_Store

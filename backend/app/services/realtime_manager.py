@@ -52,6 +52,17 @@ class RealtimeManager:
             except Exception:
                 self.disconnect(ws, user_id, company_id, project_id)
 
+    async def broadcast_company_event(self, company_id: UUID, event: dict[str, Any]) -> None:
+        """Broadcast a company-wide event (e.g. role change) to all connected project sockets."""
+        for (cid, pid), subscribers in list(self._rooms.items()):
+            if cid != company_id:
+                continue
+            for user_id, ws in list(subscribers):
+                try:
+                    await ws.send_json(event)
+                except Exception:
+                    self.disconnect(ws, user_id, cid, pid)
+
     def schedule_broadcast(
         self, company_id: UUID, project_id: UUID, event: dict[str, Any]
     ) -> None:

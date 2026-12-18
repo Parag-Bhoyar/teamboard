@@ -40,6 +40,7 @@ class ProjectResponse(BaseModel):
     description: str
     created_at: datetime
     columns: list[ColumnResponse] = []
+    latest_event_seq: int = 0
 
 
 class TaskCreateRequest(BaseModel):

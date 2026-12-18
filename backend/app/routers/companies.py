@@ -103,7 +103,7 @@ def list_company_members(
 
 
 @router.patch("/{company_id}/members/{member_user_id}", response_model=MemberResponse)
-def update_member_role(
+async def update_member_role(
     member_user_id: UUID,
     body: MemberRoleUpdateRequest,
     ctx: CompanyContext = Depends(require_role(CompanyRole.OWNER)),
@@ -134,6 +134,13 @@ def update_member_role(
     membership.role = body.role
     db.commit()
     db.refresh(membership)
+    await realtime_manager.broadcast_company_event(
+        ctx.membership.company_id,
+        {
+            "event_type": "member.role_updated",
+            "payload": {"user_id": str(member_user_id), "role": membership.role.value},
+        },
+    )
     member_user = db.get(User, member_user_id)
     assert member_user is not None
     return MemberResponse(

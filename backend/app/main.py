@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import get_settings
 from app.db import SessionLocal
-from app.routers import attachments, auth, companies, invites, projects, realtime, tasks
+from app.routers import ai, attachments, auth, companies, invites, projects, realtime, tasks
 from app.services.digest_worker import run_digest_cycle
 from app.services.realtime_manager import realtime_manager
 
@@ -76,6 +76,7 @@ def create_app() -> FastAPI:
     app.include_router(tasks.router)
     app.include_router(attachments.router)
     app.include_router(realtime.router)
+    app.include_router(ai.router)
 
     return app
 

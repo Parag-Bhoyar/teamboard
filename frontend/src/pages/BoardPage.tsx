@@ -17,7 +17,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ArrowDown, ArrowUp, GripVertical, Plus, Search, Wifi, WifiOff } from "lucide-react";
+import { ArrowDown, ArrowUp, GripVertical, Plus, Search, Sparkles, Wifi, WifiOff } from "lucide-react";
 import {
   ApiError,
   BoardColumn,
@@ -30,8 +30,10 @@ import {
   apiRequest,
 } from "../api/client";
 import { AppLayout } from "../components/Layout";
+import { MeetingNotesModal } from "../components/MeetingNotesModal";
 import { EmptyState, ErrorState, LoadingState } from "../components/StateViews";
 import { TaskDetailModal } from "../components/TaskDetailModal";
+import { useAuth } from "../context/AuthContext";
 
 interface ColumnTaskState {
   items: TaskItem[];
@@ -210,12 +212,14 @@ function DroppableColumn({
 
 export function BoardPage() {
   const { companyId, projectId } = useParams<{ companyId: string; projectId: string }>();
+  const { user, refreshUser } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const q = searchParams.get("q") || "";
   const priorityFilter = searchParams.get("priority") || "";
   const assigneeFilter = searchParams.get("assignee_id") || "";
   const dueBeforeFilter = searchParams.get("due_before") || "";
+  const dueAfterFilter = searchParams.get("due_after") || "";
 
   const [company, setCompany] = useState<Company | null>(null);
   const [project, setProject] = useState<Project | null>(null);
@@ -229,9 +233,14 @@ export function BoardPage() {
   const [newDescription, setNewDescription] = useState("");
   const [newPriority, setNewPriority] = useState<TaskPriority>("medium");
   const [newColumnId, setNewColumnId] = useState("");
+  const [newAssigneeId, setNewAssigneeId] = useState("");
+  const [newDueDate, setNewDueDate] = useState("");
+  const [newColName, setNewColName] = useState("");
   const [creating, setCreating] = useState(false);
 
   const [selectedTask, setSelectedTask] = useState<TaskItem | null>(null);
+  const [collabRefreshTick, setCollabRefreshTick] = useState(0);
+  const [showMeetingModal, setShowMeetingModal] = useState(false);
   const [wsStatus, setWsStatus] = useState<"connecting" | "live" | "reconnecting" | "revoked">(
     "connecting"
   );
@@ -252,9 +261,10 @@ export function BoardPage() {
       if (priorityFilter) params.set("priority", priorityFilter);
       if (assigneeFilter) params.set("assignee_id", assigneeFilter);
       if (dueBeforeFilter) params.set("due_before", dueBeforeFilter);
+      if (dueAfterFilter) params.set("due_after", dueAfterFilter);
       return params.toString();
     },
-    [q, priorityFilter, assigneeFilter, dueBeforeFilter]
+    [q, priorityFilter, assigneeFilter, dueBeforeFilter, dueAfterFilter]
   );
 
   const loadBoard = useCallback(async () => {
@@ -270,8 +280,11 @@ export function BoardPage() {
       setCompany(comp);
       setProject(proj);
       setMembers(mems);
-      if (proj.columns.length > 0 && !newColumnId) {
-        setNewColumnId(proj.columns[0].id);
+      if (typeof proj.latest_event_seq === "number" && proj.latest_event_seq > lastSeqRef.current) {
+        lastSeqRef.current = proj.latest_event_seq;
+      }
+      if (proj.columns.length > 0) {
+        setNewColumnId((cur) => cur || proj.columns[0].id);
       }
 
       const perColResults = await Promise.all(
@@ -288,7 +301,7 @@ export function BoardPage() {
     } finally {
       setLoading(false);
     }
-  }, [companyId, projectId, buildFilterQuery, newColumnId]);
+  }, [companyId, projectId, buildFilterQuery]);
 
   useEffect(() => {
     void loadBoard();
@@ -365,8 +378,41 @@ export function BoardPage() {
         return nextState;
       });
       setSelectedTask((cur) => (cur && cur.id === deletedId ? null : cur));
+    } else if (
+      (ev.event_type === "comment.added" || ev.event_type === "attachment.uploaded") &&
+      ev.payload?.task_id
+    ) {
+      const targetTaskId = String(ev.payload.task_id);
+      setSelectedTask((cur) => {
+        if (cur && cur.id === targetTaskId) {
+          setCollabRefreshTick((t) => t + 1);
+        }
+        return cur;
+      });
+    } else if (ev.event_type === "member.role_updated" && ev.payload?.user_id && ev.payload?.role) {
+      const updatedUserId = String(ev.payload.user_id);
+      const newRole = ev.payload.role;
+      setMembers((prev) =>
+        prev.map((m) => (m.user_id === updatedUserId ? { ...m, role: newRole } : m))
+      );
+      if (user && updatedUserId === user.id) {
+        setCompany((prev) => (prev ? { ...prev, role: newRole } : prev));
+        void refreshUser();
+      }
+    } else if (ev.event_type === "column.created" && ev.payload?.column) {
+      const col = ev.payload.column as BoardColumn;
+      setProject((prev) => {
+        if (!prev || prev.columns.some((c) => c.id === col.id)) return prev;
+        return { ...prev, columns: [...prev.columns, col] };
+      });
+      setColumnTasks((prev) =>
+        prev[col.id] ? prev : { ...prev, [col.id]: { items: [], total: 0, page: 1 } }
+      );
     }
-  }, []);
+  }, [user, refreshUser]);
+
+  const applyBoardEventRef = useRef(applyBoardEvent);
+  applyBoardEventRef.current = applyBoardEvent;
 
   useEffect(() => {
     if (!companyId || !projectId) return;
@@ -391,7 +437,7 @@ export function BoardPage() {
         if (msg.data === "pong") return;
         try {
           const parsed = JSON.parse(msg.data);
-          applyBoardEvent(parsed);
+          applyBoardEventRef.current(parsed);
         } catch {
           // ignore malformed messages
         }
@@ -424,7 +470,7 @@ export function BoardPage() {
       window.clearInterval(pingId);
       ws?.close();
     };
-  }, [companyId, projectId, applyBoardEvent]);
+  }, [companyId, projectId]);
 
   const loadMoreForColumn = async (columnId: string) => {
     if (!companyId || !projectId) return;
@@ -473,13 +519,20 @@ export function BoardPage() {
             title: newTitle.trim(),
             description: newDescription,
             priority: newPriority,
+            assignee_id: newAssigneeId || null,
+            due_date: newDueDate || null,
           }),
         }
       );
       setNewTitle("");
       setNewDescription("");
+      setNewAssigneeId("");
+      setNewDueDate("");
       setColumnTasks((prev) => {
         const col = prev[created.column_id] || { items: [], total: 0, page: 1 };
+        if (col.items.some((t) => t.id === created.id)) {
+          return prev;
+        }
         return {
           ...prev,
           [created.column_id]: {
@@ -493,6 +546,29 @@ export function BoardPage() {
       setActionError(err instanceof ApiError ? err.message : "Could not create task");
     } finally {
       setCreating(false);
+    }
+  };
+
+  const handleCreateColumn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!companyId || !projectId || !newColName.trim()) return;
+    setActionError(null);
+    try {
+      const col = await apiRequest<BoardColumn>(
+        `/companies/${companyId}/projects/${projectId}/columns`,
+        { method: "POST", body: JSON.stringify({ name: newColName.trim() }) }
+      );
+      setNewColName("");
+      setProject((prev) =>
+        prev && !prev.columns.some((c) => c.id === col.id)
+          ? { ...prev, columns: [...prev.columns, col] }
+          : prev
+      );
+      setColumnTasks((prev) =>
+        prev[col.id] ? prev : { ...prev, [col.id]: { items: [], total: 0, page: 1 } }
+      );
+    } catch (err) {
+      setActionError(err instanceof ApiError ? err.message : "Could not add column");
     }
   };
 
@@ -630,6 +706,16 @@ export function BoardPage() {
             ) : null}
           </div>
           <div className="row">
+            {canWrite && project ? (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => setShowMeetingModal(true)}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>AI: Meeting Notes</span>
+              </button>
+            ) : null}
             {wsStatus === "live" ? (
               <span className="badge badge-live" role="status">
                 <Wifi size={13} aria-hidden="true" />
@@ -690,6 +776,14 @@ export function BoardPage() {
             ))}
           </select>
           <input
+            aria-label="Due after date"
+            type="date"
+            className="input"
+            style={{ width: "160px" }}
+            value={dueAfterFilter}
+            onChange={(e) => updateUrlFilter("due_after", e.target.value)}
+          />
+          <input
             aria-label="Due before date"
             type="date"
             className="input"
@@ -697,7 +791,7 @@ export function BoardPage() {
             value={dueBeforeFilter}
             onChange={(e) => updateUrlFilter("due_before", e.target.value)}
           />
-          {(q || priorityFilter || assigneeFilter || dueBeforeFilter) ? (
+          {(q || priorityFilter || assigneeFilter || dueBeforeFilter || dueAfterFilter) ? (
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -755,9 +849,49 @@ export function BoardPage() {
               <option value="high">High</option>
               <option value="urgent">Urgent</option>
             </select>
+            <select
+              aria-label="Task assignee"
+              className="select"
+              style={{ width: "150px" }}
+              value={newAssigneeId}
+              onChange={(e) => setNewAssigneeId(e.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {members.map((m) => (
+                <option key={m.user_id} value={m.user_id}>
+                  {m.display_name}
+                </option>
+              ))}
+            </select>
+            <input
+              aria-label="Task due date"
+              type="date"
+              className="input"
+              style={{ width: "150px" }}
+              value={newDueDate}
+              onChange={(e) => setNewDueDate(e.target.value)}
+            />
             <button type="submit" className="btn" disabled={creating}>
               <Plus size={16} aria-hidden="true" />
               <span>{creating ? "Adding..." : "Add task"}</span>
+            </button>
+          </form>
+        ) : null}
+
+        {canWrite && project ? (
+          <form onSubmit={handleCreateColumn} className="row">
+            <input
+              aria-label="New column name"
+              type="text"
+              className="input"
+              placeholder="New column name..."
+              style={{ width: "220px" }}
+              value={newColName}
+              onChange={(e) => setNewColName(e.target.value)}
+            />
+            <button type="submit" className="btn btn-secondary btn-sm">
+              <Plus size={14} aria-hidden="true" />
+              <span>Add column</span>
             </button>
           </form>
         ) : null}
@@ -805,6 +939,7 @@ export function BoardPage() {
           task={selectedTask}
           members={members}
           canWrite={canWrite}
+          refreshSignal={collabRefreshTick}
           onClose={() => setSelectedTask(null)}
           onTaskUpdated={(updated) => {
             setSelectedTask(updated);
@@ -818,6 +953,30 @@ export function BoardPage() {
                   items: col.items.map((t) => (t.id === updated.id ? updated : t)),
                 },
               };
+            });
+          }}
+        />
+      ) : null}
+      {showMeetingModal && companyId && projectId && project ? (
+        <MeetingNotesModal
+          companyId={companyId}
+          projectId={projectId}
+          columns={project.columns}
+          onClose={() => setShowMeetingModal(false)}
+          onTasksCreated={(created) => {
+            setColumnTasks((prev) => {
+              const next = { ...prev };
+              for (const task of created) {
+                const col = next[task.column_id] || { items: [], total: 0, page: 1 };
+                if (!col.items.some((t) => t.id === task.id)) {
+                  next[task.column_id] = {
+                    ...col,
+                    items: [...col.items, task],
+                    total: col.total + 1,
+                  };
+                }
+              }
+              return next;
             });
           }}
         />

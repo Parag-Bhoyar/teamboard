@@ -19,6 +19,7 @@ export function TaskDetailModal({
   task,
   members,
   canWrite,
+  refreshSignal = 0,
   onClose,
   onTaskUpdated,
 }: {
@@ -27,6 +28,7 @@ export function TaskDetailModal({
   task: TaskItem;
   members: CompanyMember[];
   canWrite: boolean;
+  refreshSignal?: number;
   onClose: () => void;
   onTaskUpdated: (updated: TaskItem) => void;
 }) {
@@ -76,7 +78,15 @@ export function TaskDetailModal({
 
   useEffect(() => {
     void loadCollab();
-  }, [loadCollab]);
+  }, [loadCollab, refreshSignal]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   const submitUpdate = async (overrideVersion?: number) => {
     setSaving(true);
@@ -448,6 +458,19 @@ export function TaskDetailModal({
                   <div key={act.id} className="muted" style={{ fontSize: "0.82rem" }}>
                     <strong>{act.actor_name}</strong> · <code>{act.action}</code> ·{" "}
                     {new Date(act.created_at).toLocaleString()}
+                    {Object.keys(act.changes || {}).length > 0 ? (
+                      <div style={{ marginLeft: "0.75rem" }}>
+                        {Object.entries(act.changes).map(([field, diff]) => {
+                          const d = diff as { old?: unknown; new?: unknown };
+                          return (
+                            <span key={field} style={{ marginRight: "0.75rem" }}>
+                              {field}: {d.old !== undefined ? `${String(d.old)} → ` : ""}
+                              {String(d.new ?? "")}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ) : null}
                   </div>
                 ))
               )}
