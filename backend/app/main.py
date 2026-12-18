@@ -1,9 +1,12 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.db import SessionLocal
@@ -50,9 +53,13 @@ def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(title="TeamBoard API", version="0.3.0", lifespan=lifespan)
 
+    cors_origins = [settings.app_base_url, "http://localhost:5173"]
+    if settings.render_external_url:
+        cors_origins.append(settings.render_external_url.rstrip("/"))
+
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[settings.app_base_url, "http://localhost:5173"],
+        allow_origins=list(dict.fromkeys(cors_origins)),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -77,6 +84,23 @@ def create_app() -> FastAPI:
     app.include_router(attachments.router)
     app.include_router(realtime.router)
     app.include_router(ai.router)
+
+    if settings.static_dir:
+        static_path = Path(settings.static_dir).resolve()
+        if static_path.is_dir():
+            assets_dir = static_path / "assets"
+            if assets_dir.is_dir():
+                app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
+
+            @app.get("/{full_path:path}", include_in_schema=False)
+            def serve_spa(full_path: str):
+                """Serve built React SPA files while keeping missing /api/* paths as 404."""
+                if full_path == "api" or full_path.startswith("api/"):
+                    raise HTTPException(status_code=404, detail="Not Found")
+                candidate = (static_path / full_path).resolve()
+                if full_path and candidate.is_relative_to(static_path) and candidate.is_file():
+                    return FileResponse(candidate)
+                return FileResponse(static_path / "index.html")
 
     return app
 
