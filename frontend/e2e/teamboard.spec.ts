@@ -91,15 +91,19 @@ test("sign up, invite, create task, move task, live sync, AI review, and survive
   // 6. AI Meeting Notes: extract suggested tasks and verify review before saving
   await ownerPage.getByRole("button", { name: "AI: Meeting Notes" }).click();
   await ownerPage
-    .getByLabel("Meeting notes")
+    .getByRole("textbox", { name: "Meeting notes" })
     .fill("- TODO: Prepare live demo script (high, due 2026-12-20)");
   await ownerPage.getByRole("button", { name: "Extract suggested tasks" }).click();
   await expect(ownerPage.getByText("Review Suggestions (1)")).toBeVisible();
-  // Not saved yet before clicking Approve
-  await expect(ownerPage.getByText("Prepare live demo script")).not.toBeVisible();
-  await ownerPage.getByRole("button", { name: /Approve & Create 1 Task/ }).click();
+  // Not saved to the board yet before clicking Approve
   await expect(
     ownerPage.getByRole("region", { name: "Column To Do" }).getByText("Prepare live demo script")
+  ).not.toBeVisible();
+  await ownerPage.getByRole("button", { name: /Approve & Create 1 Task/ }).click();
+  await expect(
+    ownerPage
+      .getByRole("region", { name: "Column To Do" })
+      .getByRole("button", { name: /^Prepare live demo script/ })
   ).toBeVisible();
 
   await ownerContext.close();
